@@ -24,3 +24,13 @@ Cloudflare Worker 必須另外部署。新增 Workers AI binding `AI`，備援�
 
 ## V1.2.3
 修正 Workers AI JSON Markdown fence 解析、支援帶說明文字的 JSON 物件，拒絕不完整 JSON 並切換備援模型。後端必須另外部署。
+
+## 強制發版規範 / Release checklist
+
+每次軟體發版均須同步發布前端與 Cloudflare Worker 原始碼至同一 GitHub repository，即使後端未變更也須核對部署版本與 `cloudflare/worker.js` 一致。Cloudflare Worker 必須另外部署；GitHub Pages 不會部署後端。不得提交 Secret 或 API Key。
+
+- [ ] 更新前端版本與快取版本參數
+- [ ] 核對 Cloudflare 實際部署原始碼並同步至 `cloudflare/worker.js`
+- [ ] 若後端變更，獨立部署 Cloudflare Worker
+- [ ] 更新版本紀錄及部署說明
+- [ ] 驗證前後端及 MIDI 生成，記錄未完成測試
