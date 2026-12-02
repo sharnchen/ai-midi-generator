@@ -15,3 +15,6 @@ GitHub Pages 只部署靜態前端，不會執行或部署 Cloudflare Worker。�
 5. 前端 API URL 為 `https://ai-midi-generator-api.liesharn.workers.dev/generate`；若部署到其他帳號，需同步修改 app.js 與 Worker 的允許來源。
 
 目前前端 V1.1.0，後端 V1.0.3；無需使用者輸入金鑰或存取碼。GitHub 提交不會自動更新 Worker。
+
+## V1.2.1 雙引擎
+Cloudflare Worker 必須另外部署。新增 Workers AI binding `AI`，備援模型 `@cf/meta/llama-3.1-8b-instruct`。Gemini 請求失敗時切換，保留既有 rate limits。Workers AI 用量依帳號方案計費，不保證免費。前後端均為 V1.2.1。
