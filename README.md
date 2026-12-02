@@ -18,3 +18,6 @@ GitHub Pages 只部署靜態前端，不會執行或部署 Cloudflare Worker。�
 
 ## V1.2.1 雙引擎
 Cloudflare Worker 必須另外部署。新增 Workers AI binding `AI`，備援模型 `@cf/meta/llama-3.1-8b-instruct`。Gemini 請求失敗時切換，保留既有 rate limits。Workers AI 用量依帳號方案計費，不保證免費。前後端均為 V1.2.1。
+
+## V1.2.2
+替換已停用的 Llama 3.1 8B，依序使用 `@cf/meta/llama-3.3-70b-instruct-fp8-fast`、`@cf/meta/llama-3.2-3b-instruct`。Worker 須另外部署，保留 AI binding 及原限流設定。
