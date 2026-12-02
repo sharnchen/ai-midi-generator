@@ -34,3 +34,6 @@ Cloudflare Worker 必須另外部署。新增 Workers AI binding `AI`，備援�
 - [ ] 若後端變更，獨立部署 Cloudflare Worker
 - [ ] 更新版本紀錄及部署說明
 - [ ] 驗證前後端及 MIDI 生成，記錄未完成測試
+
+## V1.3.0
+前端新增旋律來源：AI、卡農八音主題片段、音符文字、MIDI 音軌、未壓縮 score-partwise MusicXML。鎖定模式循環原音高及節奏至指定長度，尾端可能截斷；變奏模式保留首段；自由模式將前48音提供 AI 參考。匯入不保留原速度、音色或完整演奏控制。Cloudflare 後端維持 V1.2.3，已比對部署原始碼與 GitHub 一致；後端需獨立部署。尚未完成瀏覽器及實際 MIDI 測試。
