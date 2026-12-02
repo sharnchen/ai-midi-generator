@@ -21,3 +21,6 @@ Cloudflare Worker 必須另外部署。新增 Workers AI binding `AI`，備援�
 
 ## V1.2.2
 替換已停用的 Llama 3.1 8B，依序使用 `@cf/meta/llama-3.3-70b-instruct-fp8-fast`、`@cf/meta/llama-3.2-3b-instruct`。Worker 須另外部署，保留 AI binding 及原限流設定。
+
+## V1.2.3
+修正 Workers AI JSON Markdown fence 解析、支援帶說明文字的 JSON 物件，拒絕不完整 JSON 並切換備援模型。後端必須另外部署。
