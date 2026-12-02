@@ -3,3 +3,15 @@
 Independent browser-based MIDI generator. Open index.html or enable GitHub Pages from Settings > Pages > Deploy from a branch > main / root.
 
 Supports 1–16 musical tracks plus a tempo track, 30–240 seconds, Gemini two-stage single-track / three-stage multi-track generation, and an explicitly non-AI offline demo. Enter your own Gemini API key in the browser; it is not persisted. Model ID is configurable. Shared Cloudflare proxy, global rate limiting, advanced counterpoint and live Gemini integration tests are pending. The basic engine uses diatonic chord tones, motif repetition, register adjustment and velocity envelopes. MIDI format 1, 480 PPQ. No playback or editing.
+
+## Cloudflare Worker — 必須另外部署
+
+GitHub Pages 只部署靜態前端，不會執行或部署 Cloudflare Worker。後端原始碼位於 `cloudflare/worker.js`，必須獨立部署至 Cloudflare Workers，服務名稱 `ai-midi-generator-api`。
+
+1. 在 Cloudflare Workers 建立或選擇該 Worker，部署 `cloudflare/worker.js`。
+2. 設定 Secret `GEMINI_API_KEY`，不得提交真實金鑰至 GitHub。
+3. 設定 Rate Limiting bindings：`IP_LIMIT`（6 requests/60s，namespace 27101）、`GLOBAL_LIMIT`（12 requests/60s，namespace 27102）。後者為各執行地點限制，非全球硬上限。
+4. 啟用 workers.dev，確認 `/health`，並測試前端生成。
+5. 前端 API URL 為 `https://ai-midi-generator-api.liesharn.workers.dev/generate`；若部署到其他帳號，需同步修改 app.js 與 Worker 的允許來源。
+
+目前前端 V1.1.0，後端 V1.0.3；無需使用者輸入金鑰或存取碼。GitHub 提交不會自動更新 Worker。
