@@ -64,11 +64,14 @@ if (orchestraPreset) {
         const events = [[0,[255,3,title.length,...title],0]];
         if (!part.shared) events.push(
             [0,[192|channel,program],0], [0,[176|channel,7,volume],0],
-            [0,[176|channel,10,pan],0], [0,[176|channel,91,drum?24:36],0]);
+            [0,[176|channel,10,pan],0], [0,[176|channel,91,part.reverb??(drum?24:36)],0]);
         if (expression) {
             for (const [fraction, value] of expression) {
                 events.push([Math.round(orchestraPreset.length*fraction),[176|channel,11,value],0]);
             }
+        }
+        for (const [fraction, value] of part.modulation ?? []) {
+            events.push([Math.round(orchestraPreset.length*fraction),[176|channel,1,value],0]);
         }
         for (const {t,d,p,v} of notes) {
             events.push([t,[144|channel,p,v],1],[t+d,[128|channel,p,0],0]);
@@ -159,7 +162,9 @@ function generateOrchestra() {
         const volume = clamp(Number($("orchestraVolume").value || 100), 0, 120);
         const harmony = Number($("orchestraHarmony").value);
         const gate = clamp(Number($("orchestraGate").value || 80), 20, 100);
-        const backend = $("musicStyle").value === "epic" ? buildEpicOrchestra : buildOrchestra;
+        const style = $("musicStyle").value;
+        const backend = style === "expressive" ? buildExpressiveOrchestra
+            : style === "epic" ? buildEpicOrchestra : buildOrchestra;
         const arrangement = backend(
             {...melody, beats:plan.beats, barTicks:plan.beats*4/plan.denominator*480},
             imported.drums || [], target, {volume,harmony,gate,percussion:$("rhythmMode").value!=="off"}

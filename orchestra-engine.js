@@ -250,3 +250,64 @@ function buildEpicOrchestra(melody, drums, target, settings) {
     }
     return {parts,length,climaxBar:climaxBar+1};
 }
+
+function buildExpressiveOrchestra(melody, drums, target, settings) {
+    const arrangement = buildEpicOrchestra(melody, drums, target, settings);
+    const {parts,length,climaxBar} = arrangement;
+    const bar = melody.barTicks;
+    const beat = bar/(melody.beats||4);
+    const peak = (climaxBar-1)*bar;
+    const melodyNotes = melody.original.notes.slice().sort((a,b)=>a.t-b.t);
+
+    function splitPart(part, name, program, pan, take) {
+        if(!part||parts.length>=target)return;
+        const channel=Array.from({length:16},(_,i)=>i).find(i=>i!==9&&!parts.some(existing=>existing.channel===i));
+        if(channel===undefined)return;
+        const notes=part.notes.filter(take);
+        if(!notes.length||notes.length===part.notes.length)return;
+        const transferred=new Set(notes);
+        part.notes=part.notes.filter(note=>!transferred.has(note));
+        parts.push({...part,name,program,channel,pan,notes});
+    }
+    const soloEnd = Math.max(bar, Math.floor(climaxBar*.35)*bar);
+    const entry = melodyNotes.find(note=>note.t>=soloEnd &&
+        !melodyNotes.some(other=>other.t<note.t&&other.t+other.d>note.t))?.t;
+    if(entry!==undefined)splitPart(parts[0],"雙簧管 · 前段主旋律",68,63,note=>note.t<entry);
+    const pulse = parts.find(part=>part.name.includes("高潮前推進"));
+    splitPart(pulse,"豎琴 · 過門",46,31,note=>note.t<peak);
+    const upper = parts.find(part=>part.name.includes("持續高聲"));
+    splitPart(upper,"合唱 · 高潮和聲",52,65,note=>note.t>=peak&&note.t<peak+4*bar);
+
+    const phrases=[];
+    for(const note of melodyNotes){
+        const end=note.t+note.d;
+        const phrase=phrases.at(-1);
+        if(!phrase||note.t-phrase.end>=beat*.75||note.t-phrase.start>=4*bar){
+            phrases.push({start:note.t,end});
+        } else {
+            phrase.end=Math.max(phrase.end,end);
+        }
+    }
+    const acousticSustain=new Set([40,41,42,43,48,49,52,56,57,60,68,71,73]);
+    for(const part of parts){
+        if(!acousticSustain.has(part.program)||part.drum)continue;
+        const solo=part.name.includes("主旋律");
+        const curve=[];
+        const modulation=[];
+        let index=0;
+        const step=Math.max(1,Math.round(beat/2));
+        for(let t=0;t<=length;t+=step){
+            while(index+1<phrases.length&&phrases[index+1].start<=t)index++;
+            const {start,end}=phrases[index];
+            const elapsed=Math.max(0,Math.min(1,(t-start)/Math.max(1,end-start)));
+            const breath=t>=start&&t<=end?Math.sin(Math.PI*elapsed):0;
+            const build=Math.max(0,1-Math.abs(t-peak-bar*2)/(bar*8));
+            curve.push([t/length,Math.round((solo?92:65)+21*breath+12*build)]);
+            modulation.push([t/length,Math.round(5+15*breath+10*build)]);
+        }
+        part.expression=curve;
+        part.modulation=modulation;
+        part.reverb=solo?52:part.program===52?76:64;
+    }
+    return arrangement;
+}
