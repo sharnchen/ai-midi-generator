@@ -138,8 +138,8 @@ function selectedMelody(){const s=$("melodySource").value;if(s==="ai")return nul
 
 // Invalidate stale downloads on any configuration interaction, including during generation.
 let downloadRevision=0;
-function clearMidiDownload(){downloadRevision++;if($("timelineReport"))$("timelineReport").textContent="";const link=$("download");if(link.href.startsWith("blob:"))URL.revokeObjectURL(link.href);link.removeAttribute("href");link.hidden=true;}
-for(const event of ["input","change","click"])document.addEventListener(event,e=>{if(e.target.closest("#download,#confirmPlan"))return;if(e.target.closest("input,select,textarea,button,label"))clearMidiDownload();},true);
+function clearMidiDownload(){$("trackMixer").hidden=true;$("trackMixerRows").replaceChildren();downloadRevision++;if($("timelineReport"))$("timelineReport").textContent="";const link=$("download");if(link.href.startsWith("blob:"))URL.revokeObjectURL(link.href);link.removeAttribute("href");link.hidden=true;}
+for(const event of ["input","change","click"])document.addEventListener(event,e=>{if(e.target.closest("#download,#confirmPlan,#trackMixer"))return;if(e.target.closest("input,select,textarea,button,label"))clearMidiDownload();},true);
 
 function confirmArrangement(revision){return new Promise(resolve=>{const d=$("confirmPlan");d.hidden=false;const finish=v=>{d.hidden=true;document.removeEventListener("input",cancel,true);document.removeEventListener("change",cancel,true);resolve(v)};const cancel=()=>finish(false);document.addEventListener("input",cancel,true);document.addEventListener("change",cancel,true);$("acceptPlan").onclick=()=>finish(revision===downloadRevision);$("rejectPlan").onclick=()=>finish(false)})}
 
@@ -166,14 +166,20 @@ function generateOrchestra() {
         const n = arrangement.parts.length;
         const manualBpm = Number($("bpm").value);
         if (!manualBpm) arrangement.tempoMap = imported.tempoMap;
-        const result = midi(plan, {}, {}, n, 0, manualBpm, false, null, arrangement);
+        const render = () => {
+            const result = midi(plan, {}, {}, n, 0, manualBpm, false, null, arrangement);
+            const link = $("download");
+            if (link.href.startsWith("blob:")) URL.revokeObjectURL(link.href);
+            link.href = URL.createObjectURL(new Blob([result.bytes], {type:"audio/midi"}));
+            link.download = "MIDI-Orchestra-"+n+"tracks.mid";
+            link.hidden = false;
+            return result;
+        };
+        const result = render();
+        showTrackMixer(arrangement.parts, render);
         const tempoDescription = arrangement.tempoMap
             ? "原曲速度（起始 "+sourceKey.bpm+" BPM，"+arrangement.tempoMap.length+" 段）"
             : "固定 "+result.bpm+" BPM";
-        const link = $("download");
-        link.href = URL.createObjectURL(new Blob([result.bytes], {type:"audio/midi"}));
-        link.download = "MIDI-Orchestra-"+n+"tracks.mid";
-        link.hidden = false;
         $("timelineReport").textContent = arrangement.parts.map(part => part.name+" · "+part.notes.length+" 音符").join("\n");
         $("status").textContent = "大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter;
     } catch (error) {
@@ -191,3 +197,47 @@ function updateOrchestraControls() {
 $("melodySource").addEventListener("change", updateOrchestraControls);
 $("melodyMode").addEventListener("change", updateOrchestraControls);
 updateOrchestraControls();
+
+const patchNames = {
+    0:"平台鋼琴",4:"電鋼琴",8:"鋼片琴",11:"顫音琴",19:"管風琴",
+    24:"古典吉他",25:"鋼弦吉他",32:"原聲貝斯",40:"小提琴",41:"中提琴",
+    42:"大提琴",43:"低音提琴",44:"弦樂顫弓",45:"弦樂撥奏",46:"豎琴",
+    47:"定音鼓",48:"弦樂合奏 1",49:"弦樂合奏 2",52:"合唱",
+    56:"小號",57:"長號",58:"低音號",59:"弱音小號",60:"法國號",
+    61:"銅管合奏",65:"中音薩克斯風",68:"雙簧管",69:"英國管",70:"低音管",
+    71:"單簧管",72:"短笛",73:"長笛"
+};
+function showTrackMixer(parts, render) {
+    const rows = $("trackMixerRows");
+    rows.replaceChildren();
+    for (const [index,part] of parts.entries()) {
+        const row = document.createElement("div");
+        row.className = "mixerRow";
+        const name = document.createElement("strong");
+        name.textContent = (index+1)+". "+part.name;
+        const patchLabel = document.createElement("label");
+        patchLabel.textContent = part.drum ? "原曲鼓組" : "GM 音色";
+        if (!part.drum) {
+            const patch = document.createElement("select");
+            patch.replaceChildren(...Array.from({length:128},(_,i)=>
+                new Option((i+1)+(patchNames[i]?" · "+patchNames[i]:""),i)));
+            patch.value = part.program;
+            patch.onchange = () => { part.program = Number(patch.value); render(); };
+            patchLabel.append(patch);
+        }
+        const volumeLabel = document.createElement("label");
+        volumeLabel.textContent = "音量（0–127）";
+        const volume = document.createElement("input");
+        Object.assign(volume,{type:"number",min:0,max:127,value:part.volume});
+        volume.onchange = () => {
+            if (volume.value === "") { volume.value = part.volume; return; }
+            part.volume = clamp(Math.round(Number(volume.value)),0,127);
+            volume.value = part.volume;
+            render();
+        };
+        volumeLabel.append(volume);
+        row.append(name,patchLabel,volumeLabel);
+        rows.append(row);
+    }
+    $("trackMixer").hidden = false;
+}
