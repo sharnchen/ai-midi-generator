@@ -311,3 +311,65 @@ function buildExpressiveOrchestra(melody, drums, target, settings) {
     }
     return arrangement;
 }
+
+function buildFolkArrangement(melody, drums, target, settings) {
+    const originalCount=melody.reference.length+Number(drums.length>0);
+    if(originalCount>target)throw Error("音軌上限不足以保留全部原曲聲部");
+    const arrangement=buildOrchestra(melody,drums,originalCount,settings);
+    const {parts,length}=arrangement;
+    const lead=parts[0];
+    Object.assign(lead,{name:"尼龍弦吉他 · 原曲主旋律",program:24,pan:57,reverb:34});
+    const backing=parts.filter(part=>part!==lead&&!part.drum);
+    for(const [i,part] of backing.entries()){
+        part.program=i%2?0:25;
+        part.name=(i%2?"鋼琴":"鋼弦吉他")+" · 原曲伴奏 "+(i+1);
+        part.volume=Math.round(part.volume*.83);
+        part.expression=[[0,85],[.25,103],[.46,83],[.6,105],[.76,90],[.84,115],[1,80]];
+        part.reverb=26;
+    }
+    const accompaniment=backing.flatMap(part=>part.notes);
+    const source=accompaniment.length?accompaniment:lead.notes;
+    const last=Math.max(...melody.reference.map(track=>track.notes.reduce((end,note)=>Math.max(end,note.t+note.d),0)));
+    const bar=melody.barTicks, beat=bar/melody.beats;
+    const count=Math.ceil(last/bar);
+    const energy=Array(count).fill(0);
+    for(const note of lead.notes) energy[Math.floor(note.t/bar)]+=note.v/100;
+    const sorted=energy.slice().sort((a,b)=>a-b);
+    const threshold=sorted[Math.floor(sorted.length*.60)];
+    const strum=[], bass=[], shaker=[];
+    const grid=Math.max(1,Math.round(beat/2));
+    for(let t=Math.floor(Math.min(...source.map(note=>note.t))/grid)*grid;t<last;t+=grid){
+        const index=Math.floor(t/bar), slot=Math.round((t%bar)/grid);
+        const fuller=index>=Math.max(2,Math.floor(count*.16))&&index<count-2&&energy[index]>=threshold;
+        const active=source.filter(note=>note.t<=t&&note.t+note.d>t);
+        if(!active.length)continue;
+        const bottom=active.reduce((low,note)=>note.p<low.p?note:low);
+        if(slot%4===0&&index>=4){
+            const pitch=33+(bottom.p-33+120)%12;
+            const d=Math.min(Math.round(beat*.92),bottom.t+bottom.d-t);
+            if(d>=60)bass.push({t,d,p:pitch,v:fuller?82:68});
+        }
+        if(!fuller||slot%2===0)continue;
+        const pitches=[...new Set(active.map(note=>48+((note.p%12)+12)%12))]
+            .sort((a,b)=>a-b).slice(0,settings.harmony);
+        if(pitches.length>=2){
+            for(const [i,p] of pitches.entries()){
+                const start=t+i*13;
+                const ends=active.filter(note=>note.p%12===p%12).map(note=>note.t+note.d);
+                const d=Math.min(Math.max(1,Math.round(grid*settings.gate/100)),Math.max(...ends)-start,last-start);
+                if(d>=45)strum.push({t:start,d,p,v:72+i*2});
+            }
+        }
+        if(settings.percussion)shaker.push({t,d:Math.min(80,last-t),p:54,v:slot%4===3?63:46});
+    }
+    for(const spec of [
+        {name:"原聲貝斯 · 低音",program:32,pan:65,volume:84,notes:bass},
+        {name:"鋼弦吉他 · 副歌刷弦",program:25,pan:83,volume:76,notes:strum},
+        {name:"鈴鼓 · 副歌節拍",program:0,pan:68,volume:73,notes:shaker,drum:true}
+    ]){
+        if(parts.length>=target||!spec.notes.length||spec.drum&&drums.length)continue;
+        const channel=spec.drum?9:Array.from({length:16},(_,i)=>i).find(i=>i!==9&&!parts.some(part=>part.channel===i));
+        if(channel!==undefined)parts.push({...spec,channel,volume:Math.min(127,Math.round(spec.volume*settings.volume/100)),reverb:24});
+    }
+    return {parts,length};
+}
