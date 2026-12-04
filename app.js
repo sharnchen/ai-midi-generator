@@ -60,7 +60,7 @@ data.push(...track([...tempoEvents,[0,[255,88,4,numerator,Math.log2(denominator)
 if (orchestraPreset) {
     for (const part of orchestraPreset.parts) {
         const {channel, name, program, volume, pan, notes, expression, drum} = part;
-        const title = Array.from(name, char => char.charCodeAt(0));
+        const title = Array.from(new TextEncoder().encode(name));
         const events = [[0,[255,3,title.length,...title],0]];
         if (!part.shared) events.push(
             [0,[192|channel,program],0], [0,[176|channel,7,volume],0],
@@ -181,7 +181,8 @@ function generateOrchestra() {
             ? "原曲速度（起始 "+sourceKey.bpm+" BPM，"+arrangement.tempoMap.length+" 段）"
             : "固定 "+result.bpm+" BPM";
         $("timelineReport").textContent = arrangement.parts.map(part => part.name+" · "+part.notes.length+" 音符").join("\n");
-        $("status").textContent = "大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter;
+        $("status").textContent = "大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter+
+            (arrangement.parts.some(part=>part.program===47&&!part.drum)?"。定音鼓已加入高潮重拍":"。本次未加入定音鼓");
     } catch (error) {
         $("status").textContent = "失敗："+error.message;
     }
