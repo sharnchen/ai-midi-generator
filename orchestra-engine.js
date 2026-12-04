@@ -373,3 +373,68 @@ function buildFolkArrangement(melody, drums, target, settings) {
     }
     return {parts,length};
 }
+
+function buildRockArrangement(melody, drums, target, settings) {
+    const originalCount=melody.reference.length+Number(drums.length>0);
+    const result=buildOrchestra(melody,drums,Math.min(target,originalCount),settings);
+    const {parts,length}=result;
+    const sourceByNotes=new Map(melody.reference.map(track=>[track.notes,track]));
+    const peak=[[0,85],[.23,97],[.42,109],[.55,88],[.71,102],[.83,127],[.95,116],[1,87]];
+    const gain=value=>Math.min(127,Math.round(value*settings.volume/100));
+    for(const part of parts){
+        if(part.drum){part.volume=gain(103);part.reverb=24;continue;}
+        const source=sourceByNotes.get(part.notes);
+        const program=source?.program;
+        if(source===melody.original){
+            Object.assign(part,{program:27,name:"清音電吉他 · 原曲主旋律",volume:gain(114),pan:61});
+        }else if(program>=32&&program<=39){
+            Object.assign(part,{program:34,name:"電貝斯 · 原曲低音",volume:gain(103)});
+        }else if(program>=24&&program<=31){
+            Object.assign(part,{program:program>=29?program:26,name:"電吉他 · "+(source.name||"原曲伴奏"),
+                volume:gain(program>=29?94:84),pan:program>=29?80:42});
+        }else{
+            Object.assign(part,{program:program??0,name:"原曲伴奏 · "+(source?.name||part.name),
+                volume:gain(program>=48?57:72)});
+        }
+        part.expression=peak;
+        part.reverb=24;
+    }
+
+    const bassSource=melody.reference.find(track=>track.program>=32&&track.program<=39)?.notes??[];
+    const accompaniment=melody.reference.filter(track=>track!==melody.original).flatMap(track=>track.notes);
+    const beat=melody.barTicks/melody.beats;
+    const guitar=[];
+    const kit=[];
+    for(let t=0;t<length;t+=Math.max(1,Math.round(beat/2))){
+        const progress=t/length;
+        if(progress<.18||progress>=.94||progress>=.48&&progress<.60)continue;
+        const slot=Math.round(t/(beat/2));
+        const strong=slot%4===0;
+        const final=progress>=.74;
+        if(settings.percussion&&!drums.length){
+            if(slot%2===0)kit.push({t,p:42,d:60,v:final?75:60});
+            if(slot%4===2)kit.push({t,p:38,d:95,v:final?105:90});
+            if(strong)kit.push({t,p:36,d:105,v:final?113:97});
+        }
+        if(!strong&&(!final||slot%2!==1))continue;
+        const low=bassSource.find(note=>note.t<=t&&note.t+note.d>t);
+        if(!low)continue;
+        const root=40+(low.p-40+120)%12;
+        const interval=Math.round(beat*(strong ? .42 : .20)*settings.gate/100);
+        const stop=Math.min(t+interval,low.t+low.d,length);
+        if(stop-t<45)continue;
+        guitar.push({t,d:stop-t,p:root,v:final?(strong?108:79):88});
+        const fifth=(root+7)%12;
+        const overlap=accompaniment.filter(note=>note.t<stop&&note.t+note.d>t);
+        if(settings.harmony>=2&&overlap.some(note=>note.p%12===fifth)&&
+            ![...overlap,...melody.notes].some(note=>note.t<stop&&note.t+note.d>t&&[1,11].includes(Math.abs(note.p-root-7)%12))){
+            guitar.push({t,d:stop-t,p:root+7,v:final?97:79});
+        }
+    }
+    const ch=Array.from({length:16},(_,i)=>i).find(i=>i!==9&&!parts.some(part=>part.channel===i));
+    if(guitar.length&&parts.length<target&&ch!==undefined)
+        parts.push({name:"破音吉他 · 副歌重拍",program:30,volume:gain(96),pan:34,notes:guitar,channel:ch,expression:peak,reverb:21});
+    if(kit.length&&parts.length<target)
+        parts.push({name:"搖滾鼓組",program:0,volume:gain(100),pan:64,notes:kit,channel:9,drum:true});
+    return result;
+}
