@@ -115,3 +115,138 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
     }
     return {parts, length};
 }
+
+function buildEpicOrchestra(melody, drums, target, settings) {
+    const originalCount = melody.reference.length + Number(drums.length > 0);
+    if (originalCount > target || melody.reference.length > 15) {
+        throw Error("音軌上限不足以保留全部原曲聲部");
+    }
+    const {parts,length} = buildOrchestra(melody, drums, originalCount, settings);
+    const width = melody.barTicks;
+    const source = melody.reference.flatMap(track=>track.notes);
+    const accompaniment = melody.reference.filter(track=>track!==melody.original).flatMap(track=>track.notes);
+    const last = source.reduce((end,note)=>Math.max(end,note.t+note.d),0);
+    const bars = Math.ceil(last/width);
+    const window = Math.min(8,Math.max(1,Math.floor(bars/3)));
+    const energy = Array(bars).fill(0);
+    for (const note of melody.notes) {
+        energy[Math.floor(note.t/width)] += note.v/90 + Math.max(0,note.p-65)/15;
+    }
+    let climaxBar = Math.floor(bars/2), best = -Infinity;
+    for (let bar=climaxBar;bar<=bars-window;bar++) {
+        const strength = energy.slice(bar,bar+window).reduce((sum,value)=>sum+value,0);
+        const score = strength*(1+.65*bar/bars);
+        if (score>best) { best=score; climaxBar=bar; }
+    }
+    const peak = climaxBar*width, release = Math.min(last,(climaxBar+window)*width);
+    const build = Math.max(0,peak-4*width);
+    const inClimax = tick=>tick>=peak&&tick<release;
+    const expression = [[0,70],[build/length,83],[peak/length,127],[release/length,115],[1,76]];
+    const lead = melody.original.notes;
+    parts[0].program=40;
+    parts[0].name="小提琴 · 原曲主旋律";
+    parts[0].expression=[[0,103],[peak/length,124],[1,101]];
+    const piano = parts.find(part=>part.notes===melody.reference[1]?.notes && part!==parts[0])
+        ?? parts.find(part=>!part.drum&&part!==parts[0]);
+    if (piano) { piano.program=0; piano.name="鋼琴 · 原曲伴奏"; }
+
+    const strings = [
+        {name:"大提琴 · 持續低音",program:42,volume:101,pan:72,center:42,notes:[]},
+        {name:"中提琴 · 持續內聲",program:41,volume:93,pan:68,center:55,notes:[]},
+        {name:"弦樂合奏 · 持續高聲",program:48,volume:97,pan:40,center:69,notes:[]}
+    ];
+    const pc = p=>p%12;
+    const clash = (p,q)=>[1,11].includes(Math.abs(p-q)%12);
+    const boundaries = [...new Set(source.flatMap(note=>[note.t,note.t+note.d]))].sort((a,b)=>a-b);
+    const active = [];
+    const accompSet = new Set(accompaniment);
+    const ordered = source.slice().sort((a,b)=>a.t-b.t);
+    let next=0, low=ordered[0].p;
+    for (let i=0;i<boundaries.length-1;i++) {
+        const t=boundaries[i], end=boundaries[i+1];
+        while(next<ordered.length&&ordered[next].t<=t) active.push(ordered[next++]);
+        for(let j=active.length-1;j>=0;j--) if(active[j].t+active[j].d<=t) active.splice(j,1);
+        const bass = active.filter(note=>accompSet.has(note));
+        if (bass.length || (!accompaniment.length && active.length)) {
+            low=Math.min(...(bass.length?bass:active).map(note=>note.p));
+        }
+        const tones = new Set([pc(low),...active.map(note=>pc(note.p))]);
+        const chosen=[];
+        for(const [index,part] of strings.entries()){
+            const previous = part.notes.at(-1);
+            const candidates = [];
+            for(let p=part.center-6;p<=part.center+6;p++){
+                const interval=(p-low+132)%12;
+                if(index===0?interval!==0:!tones.has(pc(p))||![0,3,4,7,8,9].includes(interval))continue;
+                if(chosen.some(q=>p-q<4||clash(p,q)))continue;
+                if(index&&active.some(note=>Math.abs(p-note.p)<=13&&clash(p,note.p)))continue;
+                candidates.push({p,cost:Math.abs(p-part.center)+.6*Math.abs(p-(previous?.p??part.center))-(previous?.p===p?9:0)+(index&&!interval?5:0)});
+            }
+            candidates.sort((a,b)=>a.cost-b.cost);
+            if(!candidates.length)continue;
+            const p=candidates[0].p;
+            if(previous?.p===p&&previous.t+previous.d===t) previous.d=end-previous.t;
+            else part.notes.push({t,d:end-t,p,v:index?72:76});
+            chosen.push(p);
+        }
+    }
+    const accents=[];
+    const pulse=[];
+    const horns=[];
+    const beat = width / (melody.beats || 4);
+    const eighth = Math.max(1,Math.round(beat/2));
+    for(let t=build;t<release;t+=eighth) {
+        const bass=strings[0].notes.find(note=>note.t<=t&&note.t+note.d>t);
+        if(!bass)continue;
+        const slot=Math.round((t%width)/eighth);
+        const duration=Math.min(Math.round(eighth*settings.gate/100),bass.t+bass.d-t);
+        if(duration>=Math.min(45,eighth)&&(inClimax(t)||slot%4===0)){
+            pulse.push({t,d:duration,p:bass.p+12,v:inClimax(t)?slot%2?85:104:74});
+        }
+        if(slot!==0||!inClimax(t))continue;
+        accents.push({t,d:Math.min(Math.round(beat*settings.gate/100),bass.t+bass.d-t),p:bass.p,v:111});
+        const third=strings[1].notes.find(note=>note.t<=t&&note.t+note.d>t);
+        if(third&&Math.floor((t-peak)/width)%2===0) {
+            horns.push({t,d:Math.min(third.t+third.d-t,Math.round(beat*settings.gate/100)),p:third.p,v:94});
+        }
+    }
+    const octave=lead.filter(n=>inClimax(n.t)).map(n=>({...n,p:n.p<=115?n.p+12:n.p-12,v:Math.round(n.v*.84)}));
+    const additions=[
+        strings[0],strings[1],strings[2],
+        {name:"低音弦樂 · 高潮前推進",program:42,volume:104,pan:69,notes:pulse},
+        {name:"高音小提琴 · 高潮八度",program:40,volume:91,pan:33,notes:octave},
+        {name:"定音鼓 · 高潮重拍",program:47,volume:109,pan:63,notes:accents},
+        {name:"法國號 · 高潮句首",program:60,volume:99,pan:82,notes:horns}
+    ];
+    const limit=Math.min(target,15+Number(drums.length>0));
+    const selectedParts = additions.filter(part=>part.notes.length).slice(0,limit-parts.length);
+    // Keep the cello foundation first, then prioritize the featured climax lines
+    // when several added notes overlap the requested density.
+    const priority = [42,47,40,60,48,41];
+    const order = selectedParts.slice().sort((a,b)=>priority.indexOf(a.program)-priority.indexOf(b.program));
+    const changes = [...new Set(order.flatMap(part=>part.notes.flatMap(note=>[note.t,note.t+note.d])))].sort((a,b)=>a-b);
+    const voiced = new Map(order.map(part=>[part,[]]));
+    for(let i=0;i<changes.length-1;i++){
+        const t=changes[i], end=changes[i+1];
+        const sounding=order.map(part=>[part,part.notes.find(note=>note.t<=t&&note.t+note.d>t)])
+            .filter(([,note])=>note).slice(0,settings.harmony);
+        for(const [part,note] of sounding){
+            const notes=voiced.get(part), previous=notes.at(-1);
+            if(previous?.p===note.p&&previous.v===note.v&&previous.t+previous.d===t&&note.t<t) previous.d=end-previous.t;
+            else notes.push({...note,t,d:end-t});
+        }
+    }
+    for (const part of selectedParts) {
+        const notes=voiced.get(part);
+        if(!notes.length)continue;
+        const channel=Array.from({length:16},(_,i)=>i).find(i=>i!==9&&!parts.some(existing=>existing.channel===i));
+        parts.push({...part,notes,channel,volume:Math.min(127,Math.round(part.volume*settings.volume/100)),expression});
+    }
+    if(settings.percussion&&!drums.length&&parts.length<target&&release>peak){
+        const percussion=[{t:peak,d:Math.min(240,release-peak),p:49,v:103}];
+        for(let t=peak;t<release;t+=width) percussion.push({t,d:Math.min(180,release-t),p:35,v:102});
+        parts.push({name:"管弦打擊 · 大鼓與鈸",notes:percussion,channel:9,program:0,pan:63,drum:true,
+            volume:Math.min(127,Math.round(103*settings.volume/100))});
+    }
+    return {parts,length,climaxBar:climaxBar+1};
+}
