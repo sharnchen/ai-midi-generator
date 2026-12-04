@@ -1,6 +1,6 @@
 "use strict";
 
-function buildOrchestra(melody, sourceDrums, target) {
+function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gate=80} = {}) {
     const lead = melody.original;
     const others = melody.reference.filter(track => track !== lead);
     const averagePitch = track => track.notes.reduce((sum, note) => sum + note.p, 0) / track.notes.length;
@@ -60,6 +60,7 @@ function buildOrchestra(melody, sourceDrums, target) {
         const phase = tick/length;
         const chosen = [];
         for (const layer of layers) {
+            if (chosen.length >= harmony) break;
             if (phase<layer.from || phase>=(layer.to ?? 1)) continue;
             if (layer.accent && tick%(step*2)!==0) continue;
             if (layer.response && lead.notes.some(note=>note.t<stop && note.t+note.d>tick)) continue;
@@ -77,14 +78,15 @@ function buildOrchestra(melody, sourceDrums, target) {
                 (Math.abs(b-guide)+.4*Math.abs(b-layer.center)));
             if (!candidates.length) continue;
             const pitches = [candidates[0]];
-            if (layer.tutti) {
+            if (layer.tutti && chosen.length+1<harmony) {
                 const complement = candidates.find(p=>p%12!==pitches[0]%12 && Math.abs(p-pitches[0])>=4);
                 if (complement !== undefined) pitches.push(complement);
             }
             for (const p of pitches) {
                 // Release before the supporting source tone changes.
                 const supportEnd = Math.max(...sounding.filter(note=>note.p%12===p%12).map(note=>note.t+note.d));
-                const d = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*.45)):step);
+                const available = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*.45)):step);
+                const d = Math.max(1, Math.floor(available*gate/100));
                 const v = layer.velocity + Math.round(22*Math.min(1,phase/.8)-22*Math.max(0,(phase-.90)/.10));
                 layer.notes.push({t:tick,d,p,v});
                 chosen.push(p);
@@ -94,6 +96,7 @@ function buildOrchestra(melody, sourceDrums, target) {
     const available = layers.filter(layer=>layer.notes.length).slice(0, independentParts-parts.length);
     for (const layer of available) add(layer.spec, layer.notes, true);
     for (const part of parts) {
+        part.volume = Math.min(127, Math.round(part.volume*volume/100));
         if (part.drum) continue;
         part.expression = part.notes === lead.notes
             ? [[0,105],[.38,111],[.64,120],[.78,127],[.91,123],[1,102]]
