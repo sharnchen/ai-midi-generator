@@ -35,13 +35,13 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
     const channelCapacity = 15 + Number(sourceDrums.length > 0);
     const independentParts = Math.min(target, channelCapacity);
     const layers = [
-        {spec:["Brass Section - Climax",61,105,77], center:60, from:.62, to:.94, velocity:86, inner:true, tutti:true},
+        {spec:["法國號 · 高潮襯托",60,88,76], center:58, from:.60, to:.94, velocity:62, inner:true, horn:true},
         {spec:["定音鼓 · 高潮重拍",47,108,62], center:46, from:.65, to:1, velocity:100, accent:true, timpani:true},
         {spec:["Cello - Foundation",42,91,68], center:44, from:.10, velocity:56},
         {spec:["Violins - Upper Harmony",48,96,40], center:75, from:.43, velocity:67, inner:true},
         {spec:["Viola - Inner Voice",41,84,72], center:57, from:.24, velocity:49, inner:true},
         {spec:["Flute - Phrase Response",73,82,48], center:79, from:.32, to:.86, velocity:53, response:true},
-        {spec:["Trombone - Climax",57,96,86], center:49, from:.70, to:.94, velocity:78, accent:true}
+        {spec:["長號 · 終段重拍",57,88,84], center:48, from:.75, to:.94, velocity:67, accent:true, trombone:true}
     ].slice(0, independentParts-parts.length);
     for (const layer of layers) layer.notes = [];
 
@@ -59,12 +59,15 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
         const low = sounding.reduce((lowest,note)=>note.p<lowest.p?note:lowest);
         const phase = tick/length;
         const chosen = [];
+        const bar = Math.floor(tick/(step*2));
         const accentsFirst = tick%(step*2)===0 && layers[1]?.timpani;
         const ordered = accentsFirst ? [layers[1],layers[0],...layers.slice(2)] : layers;
         for (const layer of ordered) {
             if (chosen.length >= harmony) break;
             if (phase<layer.from || phase>=(layer.to ?? 1)) continue;
             if (layer.accent && tick%(step*2)!==0) continue;
+            if (layer.horn && (tick%(step*2)!==0 || bar%4===2)) continue;
+            if (layer.trombone && bar%4!==3) continue;
             if (layer.response && lead.notes.some(note=>note.t<stop && note.t+note.d>tick)) continue;
             const tones = new Set(sounding.map(note=>note.p%12));
             if (layer.inner && tones.size<2) continue;
@@ -72,6 +75,7 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
             const candidates = [];
             for (let pitch=layer.center-7;pitch<=layer.center+7;pitch++) {
                 if (layer.inner ? !tones.has(pitch%12) || pitch%12===low.p%12 : pitch%12!==low.p%12) continue;
+                if (layer.horn && ![3,4,7,8,9].includes((pitch-low.p+120)%12)) continue;
                 if (active.some(note=>semitone(pitch,note.p))) continue;
                 if (chosen.some(other=>Math.abs(pitch-other)<4)) continue;
                 candidates.push(pitch);
@@ -79,20 +83,15 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
             candidates.sort((a,b)=>(Math.abs(a-guide)+.4*Math.abs(a-layer.center))-
                 (Math.abs(b-guide)+.4*Math.abs(b-layer.center)));
             if (!candidates.length) continue;
-            const pitches = [candidates[0]];
-            if (layer.tutti && chosen.length+1<harmony) {
-                const complement = candidates.find(p=>p%12!==pitches[0]%12 && Math.abs(p-pitches[0])>=4);
-                if (complement !== undefined) pitches.push(complement);
-            }
-            for (const p of pitches) {
-                // Release before the supporting source tone changes.
-                const supportEnd = Math.max(...sounding.filter(note=>note.p%12===p%12).map(note=>note.t+note.d));
-                const available = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*(layer.timpani ? .70 : .45))):step);
-                const d = Math.max(1, Math.floor(available*gate/100));
-                const v = layer.velocity + Math.round(22*Math.min(1,phase/.8)-22*Math.max(0,(phase-.90)/.10));
-                layer.notes.push({t:tick,d,p,v:Math.min(127,v)});
-                chosen.push(p);
-            }
+            const p = candidates[0];
+            // Release before the supporting source tone changes.
+            const supportEnd = Math.max(...sounding.filter(note=>note.p%12===p%12).map(note=>note.t+note.d));
+            const available = Math.min(stop-tick, supportEnd-tick,
+                layer.accent ? Math.max(1,Math.round(step*(layer.timpani ? .70 : .45))) : step);
+            const d = Math.max(1, Math.floor(available*gate/100));
+            const v = layer.velocity + Math.round(22*Math.min(1,phase/.8)-22*Math.max(0,(phase-.90)/.10));
+            layer.notes.push({t:tick,d,p,v:Math.min(127,v)});
+            chosen.push(p);
         }
     }
     const available = layers.filter(layer=>layer.notes.length).slice(0, independentParts-parts.length);
