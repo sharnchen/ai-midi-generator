@@ -167,7 +167,7 @@ async function generateOrchestra() {
         const style = $("musicStyle").value;
         const aiEmotion=style === "emotion";
         const backend = aiEmotion || style === "expressive" ? buildExpressiveOrchestra
-            : style === "epic" ? buildEpicOrchestra : buildOrchestra;
+            : style === "epic" ? buildEpicOrchestra : style === "folk" ? buildFolkArrangement : buildOrchestra;
         const arrangement = backend(
             {...melody, beats:plan.beats, barTicks:plan.beats*4/plan.denominator*480},
             imported.drums || [], target, {volume,harmony,gate,percussion:$("rhythmMode").value!=="off"}
@@ -211,7 +211,7 @@ async function generateOrchestra() {
             const link = $("download");
             if (link.href.startsWith("blob:")) URL.revokeObjectURL(link.href);
             link.href = URL.createObjectURL(new Blob([result.bytes], {type:"audio/midi"}));
-            link.download = "MIDI-Orchestra-"+n+"tracks.mid";
+            link.download = (style==="folk"?"MIDI-Folk-":"MIDI-Orchestra-")+n+"tracks.mid";
             link.hidden = false;
             return result;
         };
@@ -221,9 +221,9 @@ async function generateOrchestra() {
             ? ((sections?.some(section=>section.tempoPercent!==100)?"AI 段落速度":"原曲速度")+"（起始 "+Math.round(60000000/arrangement.tempoMap[0][1])+" BPM，"+arrangement.tempoMap.length+" 段）")
             : "固定 "+result.bpm+" BPM";
         if(!sections)$("timelineReport").textContent = arrangement.parts.map(part => part.name+" · "+part.notes.length+" 音符").join("\n");
-        $("status").textContent = (aiUnavailable?"AI 暫時無法提供有效方案，已用離線抒情配器。":sections?"已套用 AI 情緒方案。":"")+"大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter+
+        $("status").textContent = (aiUnavailable?"AI 暫時無法提供有效方案，已用離線抒情配器。":sections?"已套用 AI 情緒方案。":"")+(style==="folk"?"民謠":"大型管弦樂")+"編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter+
             (arrangement.climaxBar?"。高潮從第 "+arrangement.climaxBar+" 小節開始":"")+
-            (arrangement.parts.some(part=>part.program===47&&!part.drum)?"。定音鼓已加入高潮重拍":"。本次未加入定音鼓");
+            (style==="folk"?"":arrangement.parts.some(part=>part.program===47&&!part.drum)?"。定音鼓已加入高潮重拍":"。本次未加入定音鼓");
     } catch (error) {
         if(revision===downloadRevision)$("status").textContent = "失敗："+error.message;
     } finally {
