@@ -36,9 +36,9 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
     const independentParts = Math.min(target, channelCapacity);
     const layers = [
         {spec:["Brass Section - Climax",61,105,77], center:60, from:.62, to:.94, velocity:86, inner:true, tutti:true},
+        {spec:["定音鼓 · 高潮重拍",47,108,62], center:46, from:.65, to:1, velocity:100, accent:true, timpani:true},
         {spec:["Cello - Foundation",42,91,68], center:44, from:.10, velocity:56},
         {spec:["Violins - Upper Harmony",48,96,40], center:75, from:.43, velocity:67, inner:true},
-        {spec:["Timpani - Climax Accents",47,92,62], center:39, from:.70, to:.94, velocity:83, accent:true},
         {spec:["Viola - Inner Voice",41,84,72], center:57, from:.24, velocity:49, inner:true},
         {spec:["Flute - Phrase Response",73,82,48], center:79, from:.32, to:.86, velocity:53, response:true},
         {spec:["Trombone - Climax",57,96,86], center:49, from:.70, to:.94, velocity:78, accent:true}
@@ -59,7 +59,9 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
         const low = sounding.reduce((lowest,note)=>note.p<lowest.p?note:lowest);
         const phase = tick/length;
         const chosen = [];
-        for (const layer of layers) {
+        const accentsFirst = tick%(step*2)===0 && layers[1]?.timpani;
+        const ordered = accentsFirst ? [layers[1],layers[0],...layers.slice(2)] : layers;
+        for (const layer of ordered) {
             if (chosen.length >= harmony) break;
             if (phase<layer.from || phase>=(layer.to ?? 1)) continue;
             if (layer.accent && tick%(step*2)!==0) continue;
@@ -85,10 +87,10 @@ function buildOrchestra(melody, sourceDrums, target, {volume=100, harmony=4, gat
             for (const p of pitches) {
                 // Release before the supporting source tone changes.
                 const supportEnd = Math.max(...sounding.filter(note=>note.p%12===p%12).map(note=>note.t+note.d));
-                const available = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*.45)):step);
+                const available = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*(layer.timpani ? .70 : .45))):step);
                 const d = Math.max(1, Math.floor(available*gate/100));
                 const v = layer.velocity + Math.round(22*Math.min(1,phase/.8)-22*Math.max(0,(phase-.90)/.10));
-                layer.notes.push({t:tick,d,p,v});
+                layer.notes.push({t:tick,d,p,v:Math.min(127,v)});
                 chosen.push(p);
             }
         }
