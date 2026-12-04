@@ -159,9 +159,10 @@ function generateOrchestra() {
         const volume = clamp(Number($("orchestraVolume").value || 100), 0, 120);
         const harmony = Number($("orchestraHarmony").value);
         const gate = clamp(Number($("orchestraGate").value || 80), 20, 100);
-        const arrangement = buildOrchestra(
-            {...melody, barTicks:plan.beats*4/plan.denominator*480},
-            imported.drums || [], target, {volume,harmony,gate}
+        const backend = $("musicStyle").value === "epic" ? buildEpicOrchestra : buildOrchestra;
+        const arrangement = backend(
+            {...melody, beats:plan.beats, barTicks:plan.beats*4/plan.denominator*480},
+            imported.drums || [], target, {volume,harmony,gate,percussion:$("rhythmMode").value!=="off"}
         );
         const n = arrangement.parts.length;
         const manualBpm = Number($("bpm").value);
@@ -182,6 +183,7 @@ function generateOrchestra() {
             : "固定 "+result.bpm+" BPM";
         $("timelineReport").textContent = arrangement.parts.map(part => part.name+" · "+part.notes.length+" 音符").join("\n");
         $("status").textContent = "大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter+
+            (arrangement.climaxBar?"。高潮從第 "+arrangement.climaxBar+" 小節開始":"")+
             (arrangement.parts.some(part=>part.program===47&&!part.drum)?"。定音鼓已加入高潮重拍":"。本次未加入定音鼓");
     } catch (error) {
         $("status").textContent = "失敗："+error.message;
