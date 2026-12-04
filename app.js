@@ -138,7 +138,13 @@ function generateOrchestra() {
         const requested = $("prompt").value.match(/(\d+)\s*(?:個\s*)?(?:音\s*)?[軌轨]|(\d+)\s*tracks?/i);
         const target = clamp(Math.round(Number(requested?.[1] || requested?.[2] || $("tracks").value) || 16), 1, 16);
         $("tracks").value = target;
-        const arrangement = buildOrchestra({...melody, barTicks:plan.beats*4/plan.denominator*480}, imported.drums || [], target);
+        const volume = clamp(Number($("orchestraVolume").value || 100), 0, 120);
+        const harmony = Number($("orchestraHarmony").value);
+        const gate = clamp(Number($("orchestraGate").value || 80), 20, 100);
+        const arrangement = buildOrchestra(
+            {...melody, barTicks:plan.beats*4/plan.denominator*480},
+            imported.drums || [], target, {volume,harmony,gate}
+        );
         const n = arrangement.parts.length;
         const result = midi(plan, {}, {}, n, 0, +$("bpm").value, false, null, arrangement);
         const link = $("download");
@@ -151,3 +157,10 @@ function generateOrchestra() {
         $("status").textContent = "失敗："+error.message;
     }
 }
+
+function updateOrchestraControls() {
+    $("orchestraControls").hidden = $("melodySource").value !== "midi" || $("melodyMode").value !== "strict";
+}
+$("melodySource").addEventListener("change", updateOrchestraControls);
+$("melodyMode").addEventListener("change", updateOrchestraControls);
+updateOrchestraControls();
