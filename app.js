@@ -122,7 +122,7 @@ $("generate").onclick = () => {
     return lockedMidiMode() ? generateOrchestra() : run(false);
 };
 function textMelody(s){let t=0;const out=[];for(const token of s.trim().split(/\s+/)){const m=/^([A-Ga-g][#b]?-?\d+|R):(\d+(?:\.\d+)?)$/.exec(token);if(!m)throw Error("音符格式錯誤："+token);const d=Number(m[2])*480;if(!Number.isInteger(d)||d<=0)throw Error("音符長度須為正數且符合480 PPQ");if(m[1]!=="R"){const p=/^([A-Ga-g])([#b]?)(-?\d+)$/.exec(m[1]);const n=({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[p[1].toUpperCase()])+ (p[2]==="#"?1:p[2]==="b"?-1:0)+12*(Number(p[3])+1);if(n<0||n>127)throw Error("音高超出 MIDI 範圍");out.push({t,d,p:n,v:85})}t+=d}return {notes:out,length:t}}
-function readMidi(buf){const a=new Uint8Array(buf),v=new DataView(buf);if(String.fromCharCode(...a.slice(0,4))!=="MThd")throw Error("不是 MIDI 檔");const ppq=v.getUint16(12);if(!ppq||ppq&32768)throw Error("不支援 SMPTE MIDI");let pos=8+v.getUint32(4),tracks=[],meta={},drums=[],tempoMap=[];while(pos+8<=a.length){const len=v.getUint32(pos+4),end=pos+8+len;if(end>a.length)throw Error("MIDI 檔案不完整");pos+=8;let t=0,status=0,notes=[],active=new Map(),name="";const vl=()=>{let x=0,b,k=0;do{if(pos>=end||++k>4)throw Error("MIDI VLQ 錯誤");b=a[pos++];x=x*128+(b&127)}while(b&128);return x};while(pos<end){t+=vl();let s=a[pos++];if(s<128){pos--;s=status}else if(s<240)status=s;if(s===255){const type=a[pos++],l=vl();if(type===3)name=new TextDecoder().decode(a.subarray(pos,pos+l));if(type===81&&l===3){const us=a[pos]*65536+a[pos+1]*256+a[pos+2];if(us)tempoMap.push({t:Math.round(t*480/ppq),us})}if(type===88&&l>=2&&meta.meter===undefined)meta.meter=a[pos]+"/"+2**a[pos+1];if(type===89&&l>=2&&meta.root===undefined){const sf=a[pos]>127?a[pos]-256:a[pos];meta.minor=a[pos+1]===1;meta.root=(sf*7+(meta.minor?9:0)+120)%12}pos+=l;continue}if(s===240||s===247){const l=vl();pos+=l;continue}if(s<128||s>=240)throw Error("MIDI event 不支援");const p=a[pos++],kind=s&240,w=kind===192||kind===208?0:a[pos++],key=s%16+":"+p;if(kind===144&&w){if(!active.has(key))active.set(key,[]);active.get(key).push([t,w])}else if(kind===128||kind===144){const q=active.get(key)?.shift();if(q)(s%16===9?drums:notes).push({t:Math.round(q[0]*480/ppq),d:Math.max(1,Math.round((t-q[0])*480/ppq)),p,v:q[1]})}}tracks.push({notes,name,length:Math.round(t*480/ppq)});pos=end}const tempos=new Map([[0,500000]]);
+function readMidi(buf){const a=new Uint8Array(buf),v=new DataView(buf);if(String.fromCharCode(...a.slice(0,4))!=="MThd")throw Error("不是 MIDI 檔");const ppq=v.getUint16(12);if(!ppq||ppq&32768)throw Error("不支援 SMPTE MIDI");let pos=8+v.getUint32(4),tracks=[],meta={},drums=[],tempoMap=[];while(pos+8<=a.length){const len=v.getUint32(pos+4),end=pos+8+len;if(end>a.length)throw Error("MIDI 檔案不完整");pos+=8;let t=0,status=0,notes=[],active=new Map(),name="",program,expressionEvents=[];const vl=()=>{let x=0,b,k=0;do{if(pos>=end||++k>4)throw Error("MIDI VLQ 錯誤");b=a[pos++];x=x*128+(b&127)}while(b&128);return x};while(pos<end){t+=vl();let s=a[pos++];if(s<128){pos--;s=status}else if(s<240)status=s;if(s===255){const type=a[pos++],l=vl();if(type===3)name=new TextDecoder().decode(a.subarray(pos,pos+l));if(type===81&&l===3){const us=a[pos]*65536+a[pos+1]*256+a[pos+2];if(us)tempoMap.push({t:Math.round(t*480/ppq),us})}if(type===88&&l>=2&&meta.meter===undefined)meta.meter=a[pos]+"/"+2**a[pos+1];if(type===89&&l>=2&&meta.root===undefined){const sf=a[pos]>127?a[pos]-256:a[pos];meta.minor=a[pos+1]===1;meta.root=(sf*7+(meta.minor?9:0)+120)%12}pos+=l;continue}if(s===240||s===247){const l=vl();pos+=l;continue}if(s<128||s>=240)throw Error("MIDI event 不支援");const p=a[pos++],kind=s&240,w=kind===192||kind===208?0:a[pos++],key=s%16+":"+p;if(kind===192&&program===undefined)program=p;if(kind===176&&p===11)expressionEvents.push([Math.round(t*480/ppq),w]);if(kind===144&&w){if(!active.has(key))active.set(key,[]);active.get(key).push([t,w])}else if(kind===128||kind===144){const q=active.get(key)?.shift();if(q)(s%16===9?drums:notes).push({t:Math.round(q[0]*480/ppq),d:Math.max(1,Math.round((t-q[0])*480/ppq)),p,v:q[1]})}}tracks.push({notes,name,program,expressionEvents,length:Math.round(t*480/ppq)});pos=end}const tempos=new Map([[0,500000]]);
 for(const {t,us} of tempoMap)tempos.set(t,us);
 tracks.tempoMap=[...tempos].sort((a,b)=>a[0]-b[0]);
 meta.bpm=Math.round(60000000/tempos.get(0));
@@ -146,8 +146,10 @@ for(const event of ["input","change","click"])document.addEventListener(event,e=
 
 function confirmArrangement(revision){return new Promise(resolve=>{const d=$("confirmPlan");d.hidden=false;const finish=v=>{d.hidden=true;document.removeEventListener("input",cancel,true);document.removeEventListener("change",cancel,true);resolve(v)};const cancel=()=>finish(false);document.addEventListener("input",cancel,true);document.addEventListener("change",cancel,true);$("acceptPlan").onclick=()=>finish(revision===downloadRevision);$("rejectPlan").onclick=()=>finish(false)})}
 
-function generateOrchestra() {
+async function generateOrchestra() {
     clearMidiDownload();
+    const revision=downloadRevision;
+    $("generate").disabled=true;
     try {
         if ($("melodySource").value !== "midi") throw Error("請先選擇 MIDI 匯入並指定主旋律音軌");
         const melody = selectedMelody();
@@ -163,15 +165,47 @@ function generateOrchestra() {
         const harmony = Number($("orchestraHarmony").value);
         const gate = clamp(Number($("orchestraGate").value || 80), 20, 100);
         const style = $("musicStyle").value;
-        const backend = style === "expressive" ? buildExpressiveOrchestra
+        const aiEmotion=style === "emotion";
+        const backend = aiEmotion || style === "expressive" ? buildExpressiveOrchestra
             : style === "epic" ? buildEpicOrchestra : buildOrchestra;
         const arrangement = backend(
             {...melody, beats:plan.beats, barTicks:plan.beats*4/plan.denominator*480},
             imported.drums || [], target, {volume,harmony,gate,percussion:$("rhythmMode").value!=="off"}
         );
-        const n = arrangement.parts.length;
         const manualBpm = Number($("bpm").value);
         if (!manualBpm) arrangement.tempoMap = imported.tempoMap;
+        let sections, aiUnavailable=false;
+        if(aiEmotion){
+            const barTicks=plan.beats*4/plan.denominator*480;
+            const allowTempo=!manualBpm&&$("emotionTempo").checked;
+            const file=$("emotionReference").files[0];
+            const reference=file?readMidi(await file.arrayBuffer()):null;
+            if(revision!==downloadRevision)return;
+            const sourceSummary=describeMidiEmotion(imported,barTicks,80);
+            const referenceBar=reference?.meta.meter?.split("/").map(Number);
+            const referenceSummary=reference?describeMidiEmotion(reference,referenceBar?1920*referenceBar[0]/referenceBar[1]:barTicks,64):null;
+            $("status").textContent="AI 正在分析轉折與配器";
+            try{
+                const raw=await ask("","",emotionPrompt(sourceSummary,referenceSummary,$("prompt").value,allowTempo));
+                sections=validateEmotionPlan(raw,sourceSummary.bars,allowTempo);
+            }catch(error){ aiUnavailable=true; }
+            if(revision!==downloadRevision)return;
+            if(sections){
+                $("timelineReport").textContent=sections.map(section=>
+                    "第 "+section.startBar+"–"+section.endBar+" 小節｜"+section.label+"\n"+section.evidence+
+                    "\n表情 "+section.startExpression+"→"+section.endExpression+
+                    "｜銅管 "+(section.brass?"保留":"休息")+"｜打擊 "+(section.percussion?"保留":"休息")+
+                    (allowTempo?"｜原速的 "+section.tempoPercent+"%":"")
+                ).join("\n\n");
+                $("status").textContent="請確認 AI 編曲方案";
+                if(!await confirmArrangement(revision)||revision!==downloadRevision){
+                    if(revision===downloadRevision)$("status").textContent="已取消生成";
+                    return;
+                }
+                applyEmotionPlan(arrangement,sections,barTicks,[...melody.reference.flatMap(track=>track.notes),...(imported.drums||[])],allowTempo);
+            }
+        }
+        const n = arrangement.parts.length;
         const render = () => {
             const result = midi(plan, {}, {}, n, 0, manualBpm, false, null, arrangement);
             const link = $("download");
@@ -184,14 +218,16 @@ function generateOrchestra() {
         const result = render();
         showTrackMixer(arrangement.parts, render);
         const tempoDescription = arrangement.tempoMap
-            ? "原曲速度（起始 "+sourceKey.bpm+" BPM，"+arrangement.tempoMap.length+" 段）"
+            ? ((sections?.some(section=>section.tempoPercent!==100)?"AI 段落速度":"原曲速度")+"（起始 "+Math.round(60000000/arrangement.tempoMap[0][1])+" BPM，"+arrangement.tempoMap.length+" 段）")
             : "固定 "+result.bpm+" BPM";
-        $("timelineReport").textContent = arrangement.parts.map(part => part.name+" · "+part.notes.length+" 音符").join("\n");
-        $("status").textContent = "大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter+
+        if(!sections)$("timelineReport").textContent = arrangement.parts.map(part => part.name+" · "+part.notes.length+" 音符").join("\n");
+        $("status").textContent = (aiUnavailable?"AI 暫時無法提供有效方案，已用離線抒情配器。":sections?"已套用 AI 情緒方案。":"")+"大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+tempoDescription+"，"+result.meter+
             (arrangement.climaxBar?"。高潮從第 "+arrangement.climaxBar+" 小節開始":"")+
             (arrangement.parts.some(part=>part.program===47&&!part.drum)?"。定音鼓已加入高潮重拍":"。本次未加入定音鼓");
     } catch (error) {
-        $("status").textContent = "失敗："+error.message;
+        if(revision===downloadRevision)$("status").textContent = "失敗："+error.message;
+    } finally {
+        $("generate").disabled=false;
     }
 }
 
@@ -200,10 +236,12 @@ function lockedMidiMode() {
 }
 function updateOrchestraControls() {
     $("orchestraControls").hidden = !lockedMidiMode();
+    $("emotionControls").hidden = !lockedMidiMode() || $("musicStyle").value!=="emotion";
     $("bpmHint").textContent = lockedMidiMode() ? "（0 = 保留原曲速度與變速）" : "（0 = AI 自動）";
 }
 $("melodySource").addEventListener("change", updateOrchestraControls);
 $("melodyMode").addEventListener("change", updateOrchestraControls);
+$("musicStyle").addEventListener("change", updateOrchestraControls);
 updateOrchestraControls();
 
 const patchNames = {
