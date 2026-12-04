@@ -51,7 +51,7 @@ if (orchestraPreset) {
             [0,[192|channel,program],0], [0,[176|channel,7,volume],0],
             [0,[176|channel,10,pan],0], [0,[176|channel,91,drum?24:36],0]);
         if (expression) {
-            for (const [fraction, value] of [[0,81],[.32,93],[.62,104],[.82,120],[.96,103]]) {
+            for (const [fraction, value] of expression) {
                 events.push([Math.round(orchestraPreset.length*fraction),[176|channel,11,value],0]);
             }
         }

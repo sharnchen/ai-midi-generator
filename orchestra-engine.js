@@ -35,13 +35,13 @@ function buildOrchestra(melody, sourceDrums, target) {
     const channelCapacity = 15 + Number(sourceDrums.length > 0);
     const independentParts = Math.min(target, channelCapacity);
     const layers = [
-        {spec:["Cello - Foundation",42,86,68], center:48, from:.08, velocity:51},
-        {spec:["Viola - Inner Voice",41,84,72], center:58, from:.24, velocity:49, inner:true},
-        {spec:["Horn - Climax",60,89,78], center:55, from:.62, to:.91, velocity:68, accent:true},
-        {spec:["Flute - Phrase Response",73,82,48], center:77, from:.32, to:.86, velocity:53, response:true},
-        {spec:["Trombone - Climax",57,86,86], center:43, from:.72, to:.91, velocity:67, accent:true},
-        {spec:["Violins - Upper Harmony",48,88,40], center:70, from:.46, velocity:57, inner:true},
-        {spec:["Timpani - Climax Accents",47,87,62], center:43, from:.74, to:.91, velocity:75, accent:true}
+        {spec:["Brass Section - Climax",61,105,77], center:60, from:.62, to:.94, velocity:86, inner:true, tutti:true},
+        {spec:["Cello - Foundation",42,91,68], center:44, from:.10, velocity:56},
+        {spec:["Violins - Upper Harmony",48,96,40], center:75, from:.43, velocity:67, inner:true},
+        {spec:["Timpani - Climax Accents",47,92,62], center:39, from:.70, to:.94, velocity:83, accent:true},
+        {spec:["Viola - Inner Voice",41,84,72], center:57, from:.24, velocity:49, inner:true},
+        {spec:["Flute - Phrase Response",73,82,48], center:79, from:.32, to:.86, velocity:53, response:true},
+        {spec:["Trombone - Climax",57,96,86], center:49, from:.70, to:.94, velocity:78, accent:true}
     ].slice(0, independentParts-parts.length);
     for (const layer of layers) layer.notes = [];
 
@@ -76,16 +76,29 @@ function buildOrchestra(melody, sourceDrums, target) {
             candidates.sort((a,b)=>(Math.abs(a-guide)+.4*Math.abs(a-layer.center))-
                 (Math.abs(b-guide)+.4*Math.abs(b-layer.center)));
             if (!candidates.length) continue;
-            const p = candidates[0];
-            // Release before the supporting source tone changes. Keep rests between accents.
-            const supportEnd = Math.max(...sounding.filter(note=>note.p%12===p%12).map(note=>note.t+note.d));
-            const d = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*.45)):step);
-            const v = layer.velocity + Math.round(20*Math.min(1,phase/.8)-22*Math.max(0,(phase-.87)/.13));
-            layer.notes.push({t:tick,d,p,v});
-            chosen.push(p);
+            const pitches = [candidates[0]];
+            if (layer.tutti) {
+                const complement = candidates.find(p=>p%12!==pitches[0]%12 && Math.abs(p-pitches[0])>=4);
+                if (complement !== undefined) pitches.push(complement);
+            }
+            for (const p of pitches) {
+                // Release before the supporting source tone changes.
+                const supportEnd = Math.max(...sounding.filter(note=>note.p%12===p%12).map(note=>note.t+note.d));
+                const d = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*.45)):step);
+                const v = layer.velocity + Math.round(22*Math.min(1,phase/.8)-22*Math.max(0,(phase-.90)/.10));
+                layer.notes.push({t:tick,d,p,v});
+                chosen.push(p);
+            }
         }
     }
-    for (const layer of layers) add(layer.spec, layer.notes, true);
+    const available = layers.filter(layer=>layer.notes.length).slice(0, independentParts-parts.length);
+    for (const layer of available) add(layer.spec, layer.notes, true);
+    for (const part of parts) {
+        if (part.drum) continue;
+        part.expression = part.notes === lead.notes
+            ? [[0,105],[.38,111],[.64,120],[.78,127],[.91,123],[1,102]]
+            : [[0,71],[.30,81],[.52,97],[.68,113],[.79,127],[.90,124],[1,83]];
+    }
 
     let channel = 0;
     for (const part of parts) {
