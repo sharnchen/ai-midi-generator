@@ -138,7 +138,7 @@ function generateOrchestra() {
         const requested = $("prompt").value.match(/(\d+)\s*(?:個\s*)?(?:音\s*)?[軌轨]|(\d+)\s*tracks?/i);
         const target = clamp(Math.round(Number(requested?.[1] || requested?.[2] || $("tracks").value) || 16), 1, 16);
         $("tracks").value = target;
-        const arrangement = buildOrchestra(melody, imported.drums || [], target);
+        const arrangement = buildOrchestra({...melody, barTicks:plan.beats*4/plan.denominator*480}, imported.drums || [], target);
         const n = arrangement.parts.length;
         const result = midi(plan, {}, {}, n, 0, +$("bpm").value, false, null, arrangement);
         const link = $("download");
@@ -146,7 +146,7 @@ function generateOrchestra() {
         link.download = "MIDI-Orchestra-"+n+"tracks.mid";
         link.hidden = false;
         $("timelineReport").textContent = arrangement.parts.map(part => part.name+" · "+part.notes.length+" 音符").join("\n");
-        $("status").textContent = "大型管弦樂編曲完成： "+n+" 個演奏音軌，"+result.bars+" 小節，"+result.bpm+" BPM，"+result.meter;
+        $("status").textContent = "大型管弦樂編曲完成： "+n+" 個演奏音軌（上限 "+target+" 軌），"+result.bars+" 小節，"+result.bpm+" BPM，"+result.meter;
     } catch (error) {
         $("status").textContent = "失敗："+error.message;
     }

@@ -34,46 +34,58 @@ function buildOrchestra(melody, sourceDrums, target) {
     }
     const channelCapacity = 15 + Number(sourceDrums.length > 0);
     const independentParts = Math.min(target, channelCapacity);
-    const lowVoice = bass?.notes ?? lead.notes;
-    function layer(spec, notes, low, high, windows, gain) {
-        if (parts.length >= independentParts) return;
-        const additions = notes.filter(note => note.d >= 120 &&
-            windows.some(([from, to]) => note.t >= from * length && note.t < to * length))
-            .map(note => {
-                let pitch = note.p;
-                while (pitch < low) pitch += 12;
-                while (pitch > high) pitch -= 12;
-                return {...note, p:pitch, v:Math.max(1, Math.round(note.v * gain))};
-            });
-        add(spec, additions, true);
-    }
-    layer(["Cellos", 42, 86, 71], lowVoice, 43, 59, [[.12,.24],[.32,.47],[.59,1]], .83);
-    layer(["Strings - Melody Reinforcement", 48, 86, 49], lead.notes, 60, 83, [[.32,.44],[.69,.95]], .79);
-    layer(["Trombones", 57, 82, 85], lowVoice, 40, 55, [[.39,.44],[.74,.8],[.9,1]], .78);
-    layer(["Timpani", 47, 83, 63], lowVoice, 41, 55, [[.42,.44],[.93,1]], .88);
+    const layers = [
+        {spec:["Cello - Foundation",42,86,68], center:48, from:.08, velocity:51},
+        {spec:["Viola - Inner Voice",41,84,72], center:58, from:.24, velocity:49, inner:true},
+        {spec:["Horn - Climax",60,89,78], center:55, from:.62, to:.91, velocity:68, accent:true},
+        {spec:["Flute - Phrase Response",73,82,48], center:77, from:.32, to:.86, velocity:53, response:true},
+        {spec:["Trombone - Climax",57,86,86], center:43, from:.72, to:.91, velocity:67, accent:true},
+        {spec:["Violins - Upper Harmony",48,88,40], center:70, from:.46, velocity:57, inner:true},
+        {spec:["Timpani - Climax Accents",47,87,62], center:43, from:.74, to:.91, velocity:75, accent:true}
+    ].slice(0, independentParts-parts.length);
+    for (const layer of layers) layer.notes = [];
 
-    const reinforcement = [
-        ["Legato Violins", 40, 84, 41], ["Violas - Lower Octave", 41, 81, 68],
-        ["Flute - Upper Octave", 73, 74, 53], ["Clarinet - Lower Octave", 71, 78, 76],
-        ["Bassoon - Bass Support", 70, 78, 73], ["Horns - Bass Support", 60, 80, 82],
-        ["Harp - Phrase Accents", 46, 72, 50], ["Pizzicato Strings", 45, 76, 44],
-        ["Oboe - Melody Support", 68, 73, 65], ["Chamber Strings", 49, 76, 58],
-        ["Concert Grand", 0, 75, 62], ["Trumpet - Finale", 56, 75, 83],
-        ["String Ensemble - Finale", 48, 79, 52], ["Cello - Bass Support", 42, 78, 66]
-    ];
-    for (const [index, spec] of reinforcement.entries()) {
-        if (parts.length >= independentParts) break;
-        const source = index % 3 === 1 ? lowVoice : lead.notes;
-        const from = .15 + index % 4 * .15;
-        const phrase = source.filter(note => note.t >= from * length && note.t < (from + .3) * length);
-        const shift = index % 2 ? -12 : 12;
-        const notes = (phrase.length ? phrase : source).map(note => ({
-            ...note,
-            p:note.p + (note.p + shift >= 0 && note.p + shift <= 127 ? shift : -shift),
-            v:Math.max(1, Math.round(note.v * .62))
-        }));
-        add(spec, notes, true);
+    const source = melody.reference.flatMap(track=>track.notes).sort((a,b)=>a.t-b.t);
+    const active = [];
+    let next = 0;
+    const step = Math.max(1, Math.round((melody.barTicks || 1920) / 2));
+    const semitone = (a,b) => [1,11].includes(Math.abs(a-b)%12);
+    for (let tick=0; tick<length; tick+=step) {
+        const stop = Math.min(tick+step,length);
+        while (next<source.length && source[next].t<stop) active.push(source[next++]);
+        for (let i=active.length-1;i>=0;i--) if (active[i].t+active[i].d<=tick) active.splice(i,1);
+        const sounding = active.filter(note=>note.t<=tick);
+        if (!sounding.length) continue;
+        const low = sounding.reduce((lowest,note)=>note.p<lowest.p?note:lowest);
+        const phase = tick/length;
+        const chosen = [];
+        for (const layer of layers) {
+            if (phase<layer.from || phase>=(layer.to ?? 1)) continue;
+            if (layer.accent && tick%(step*2)!==0) continue;
+            if (layer.response && lead.notes.some(note=>note.t<stop && note.t+note.d>tick)) continue;
+            const tones = new Set(sounding.map(note=>note.p%12));
+            if (layer.inner && tones.size<2) continue;
+            const guide = layer.notes.at(-1)?.p ?? layer.center;
+            const candidates = [];
+            for (let pitch=layer.center-7;pitch<=layer.center+7;pitch++) {
+                if (layer.inner ? !tones.has(pitch%12) || pitch%12===low.p%12 : pitch%12!==low.p%12) continue;
+                if (active.some(note=>semitone(pitch,note.p))) continue;
+                if (chosen.some(other=>Math.abs(pitch-other)<4)) continue;
+                candidates.push(pitch);
+            }
+            candidates.sort((a,b)=>(Math.abs(a-guide)+.4*Math.abs(a-layer.center))-
+                (Math.abs(b-guide)+.4*Math.abs(b-layer.center)));
+            if (!candidates.length) continue;
+            const p = candidates[0];
+            // Release before the supporting source tone changes. Keep rests between accents.
+            const supportEnd = Math.max(...sounding.filter(note=>note.p%12===p%12).map(note=>note.t+note.d));
+            const d = Math.min(stop-tick, supportEnd-tick, layer.accent?Math.max(1, Math.round(step*.45)):step);
+            const v = layer.velocity + Math.round(20*Math.min(1,phase/.8)-22*Math.max(0,(phase-.87)/.13));
+            layer.notes.push({t:tick,d,p,v});
+            chosen.push(p);
+        }
     }
+    for (const layer of layers) add(layer.spec, layer.notes, true);
 
     let channel = 0;
     for (const part of parts) {
@@ -83,22 +95,6 @@ function buildOrchestra(melody, sourceDrums, target) {
         }
         if (channel === 9) channel++;
         part.channel = channel++;
-    }
-    if (parts.length < target) {
-        // Channel 10 is reserved for drums. An extra melodic track can share the
-        // lead channel and patch when each new pitch avoids overlapping lead notes.
-        const leadPart = parts[0];
-        const notes = [];
-        for (const note of lead.notes.slice().sort((a,b)=>a.t-b.t)) {
-            const pitches = [12,-12,24,-24,36,-36,48,-48,60,-60,72,-72,84,-84,96,-96,108,-108,120,-120]
-                .map(shift=>note.p+shift);
-            const pitch = pitches.find(p=>p>=0 && p<=127 && !lead.notes.some(other=>
-                other.p===p && other.t<note.t+note.d && note.t<other.t+other.d) &&
-                !notes.some(other=>other.p===p && other.t+other.d>note.t));
-            if (pitch !== undefined) notes.push({...note,p:pitch,v:Math.max(1,Math.round(note.v*.38))});
-        }
-        if (!notes.length) throw Error("無法在保留原曲的情況下加入第 16 軌");
-        parts.push({name:"Oboe - Octave Support",channel:leadPart.channel,notes,shared:true});
     }
     return {parts, length};
 }
