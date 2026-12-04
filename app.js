@@ -82,9 +82,10 @@ if (orchestraPreset) {
     for (const part of orchestraPreset.parts) {
         const {channel, name, program, volume, pan, notes, expression, drum} = part;
         const title = Array.from(name, char => char.charCodeAt(0));
-        const events = [[0,[255,3,title.length,...title],0],
+        const events = [[0,[255,3,title.length,...title],0]];
+        if (!part.shared) events.push(
             [0,[192|channel,program],0], [0,[176|channel,7,volume],0],
-            [0,[176|channel,10,pan],0], [0,[176|channel,91,drum?24:36],0]];
+            [0,[176|channel,10,pan],0], [0,[176|channel,91,drum?24:36],0]);
         if (expression) {
             for (const [fraction, value] of [[0,81],[.32,93],[.62,104],[.82,120],[.96,103]]) {
                 events.push([Math.round(orchestraPreset.length*fraction),[176|channel,11,value],0]);
@@ -171,7 +172,10 @@ function generateOrchestra() {
         const meter = $("meter").value === "auto" ? sourceKey.meter : $("meter").value;
         const plan = lock({bpm:sourceKey.bpm || 100, root:sourceKey.root ?? 0,
             minor:sourceKey.minor, beats:4, denominator:4}, "auto", "auto", meters.includes(meter)?meter:"4/4");
-        const arrangement = buildOrchestra(melody, imported.drums || []);
+        const requested = $("prompt").value.match(/(\d+)\s*(?:個\s*)?(?:音\s*)?[軌轨]|(\d+)\s*tracks?/i);
+        const target = clamp(Math.round(Number(requested?.[1] || requested?.[2] || $("tracks").value) || 16), 1, 16);
+        $("tracks").value = target;
+        const arrangement = buildOrchestra(melody, imported.drums || [], target);
         const n = arrangement.parts.length;
         const result = midi(plan, {}, {}, n, 0, +$("bpm").value, false, null, arrangement);
         const link = $("download");
